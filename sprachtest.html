@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Darts – Sprachtest</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="icon" href="icon.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    [hidden] { display: none !important; }
+    body { background: #15191c; color: #f3f1ea; font: 18px/1.4 -apple-system, "Segoe UI", sans-serif; padding: 18px 22px; }
+    main { max-width: 860px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    h1 { font-size: 28px; } a { color: #ffc53d; padding: 10px 0; }
+    .muted { color: #a9b3ba; font-size: 16px; }
+    button { font: inherit; font-weight: 600; color: #fff; min-height: 60px; padding: 0 24px; margin: 14px 10px 14px 0;
+      border: 2px solid #39424a; border-radius: 12px; background: #20262a; touch-action: manipulation; }
+    #start { background: #0f7a45; border-color: #1c9a5b; }
+    button:disabled { opacity: .4; }
+    .panel { background: #20262a; border-radius: 14px; padding: 16px 20px; margin-bottom: 12px; }
+    #prompt { font-size: 46px; font-weight: 700; line-height: 1.2; }
+    #heard { font-size: 22px; min-height: 31px; }
+    #status { font-weight: 600; color: #ffc53d; min-height: 26px; margin-bottom: 12px; }
+    #log div { display: grid; grid-template-columns: 34px 1fr 2fr; padding: 5px 0; border-top: 1px solid #39424a; }
+    .good { color: #5fdc98; } .bad { color: #ff8d8d; }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Sprachtest</h1><a href="./">Zurück zur App</a></header>
+  <p class="muted">Leg das iPad dorthin, wo es beim Spielen steht, und sprich von der Wurflinie aus.</p>
+  <button type="button" id="start">Test starten</button><button type="button" id="skip" disabled>Überspringen</button>
+  <p id="status" role="status"></p>
+  <section class="panel"><p class="muted" id="counter">Bitte ansagen</p><p id="prompt">–</p></section>
+  <section class="panel"><p class="muted">Gehört</p><p id="heard">–</p></section>
+  <section class="panel"><p id="result">Noch kein Ergebnis</p><div id="log"></div></section>
+  <p class="muted" id="env"></p>
+</main>
+<script src="voice.js"></script>
+<script>
+(function () {
+  'use strict';
+  var PROMPTS = [['Triple 20', 'T20'], ['Double 16', 'D16'], ['5', '5'], ['Triple 19', 'T19'], ['Daneben', '0'], ['Bull', '25'],
+    ['Double 20', 'D20'], ['17', '17'], ['Bullseye', '50'], ['Zurück', 'ZURUECK'], ['20, 5, 1', '20 5 1'], ['Okay', 'OK']];
+  var ERRORS = {
+    'not-allowed': 'Das Mikrofon ist nicht freigegeben. Bitte in den iPad-Einstellungen für Safari erlauben.',
+    'service-not-allowed': 'Die Spracherkennung ist gesperrt. Bitte Siri oder die Diktierfunktion in den iPad-Einstellungen einschalten. Im Vollbild vom Home-Bildschirm klappt es eventuell gar nicht; dann direkt in Safari testen.',
+    'audio-capture': 'Kein Mikrofon gefunden.',
+    'network': 'Die Spracherkennung braucht hier eine Internetverbindung.',
+    'language-not-supported': 'Deutsch wird von der Spracherkennung nicht unterstützt.'
+  };
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null, running = false, index = 0, good = 0, done = 0, timer = 0;
+  function $(id) { return document.getElementById(id); }
+
+  $('env').textContent = 'HTTPS: ' + (window.isSecureContext ? 'ja' : 'nein') + ' · Spracherkennung vorhanden: ' + (Recognition ? 'ja' : 'nein') +
+    ' · Vollbild: ' + (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'ja' : 'nein');
+  if (!window.isSecureContext || !Recognition) {
+    $('start').disabled = true;
+    $('status').textContent = window.isSecureContext ? 'Dieser Browser bietet keine Spracherkennung.' : 'Das Mikrofon funktioniert nur über HTTPS.';
+  }
+
+  function show() {
+    var over = index >= PROMPTS.length;
+    $('prompt').textContent = over ? 'Fertig' : PROMPTS[index][0];
+    $('counter').textContent = over ? 'Test beendet' : 'Bitte ansagen (' + (index + 1) + ' von ' + PROMPTS.length + ')';
+    $('result').textContent = done ? good + ' von ' + done + ' richtig erkannt' : 'Noch kein Ergebnis';
+    if (over) stop('Test beendet. Mach am besten ein Bildschirmfoto vom Ergebnis.');
+  }
+
+  function log(ok, prompt, heard) {
+    var row = document.createElement('div');
+    [ok ? '✓' : '✗', prompt, heard].forEach(function (t) { var s = document.createElement('span'); s.textContent = t; row.appendChild(s); });
+    row.className = ok ? 'good' : 'bad';
+    $('log').insertBefore(row, $('log').firstChild);
+  }
+
+  function evaluate(texts) {
+    var parsed = DartsVoice.best(texts), prompt = PROMPTS[index], ok = parsed.items.join(' ') === prompt[1];
+    done++; if (ok) good++;
+    log(ok, prompt[0], '„' + texts[0] + '“' + (ok ? '' : ' → ' + (parsed.items.join(', ') || 'nicht verstanden')));
+    index++;
+    show();
+  }
+
+  function listen() {
+    var r = rec = new Recognition(), handled = false, texts = [];
+    r.lang = 'de-DE'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = false;
+    function finish() {
+      clearTimeout(timer);
+      if (handled || !running || rec !== r || !texts.length) return;
+      handled = true;
+      evaluate(texts);
+      try { r.abort(); } catch (e) { /* schon beendet */ }
+    }
+    r.onstart = function () { $('status').textContent = 'Ich höre zu …'; };
+    r.onresult = function (e) {
+      if (handled || rec !== r) return;
+      var last = e.results[e.results.length - 1];
+      texts = [].map.call(last, function (a) { return a.transcript.trim(); }).filter(Boolean);
+      $('heard').textContent = texts[0] || '–';
+      clearTimeout(timer);
+      // Safari meldet das Ende manchmal nicht: nach 1,2 s ohne Änderung gilt der Text
+      if (last.isFinal) finish(); else timer = setTimeout(finish, 1200);
+    };
+    r.onerror = function (e) {
+      if (rec !== r || e.error === 'no-speech' || e.error === 'aborted') return;
+      stop(ERRORS[e.error] || 'Fehler der Spracherkennung: ' + e.error);
+    };
+    r.onend = function () {
+      if (rec !== r) return;
+      finish();
+      if (running) setTimeout(function () { if (running && rec === r) listen(); }, 250);
+    };
+    try { r.start(); } catch (e) { stop('Die Spracherkennung konnte nicht starten: ' + e.message); }
+  }
+
+  function stop(message) {
+    running = false;
+    clearTimeout(timer);
+    var old = rec; rec = null;
+    if (old) try { old.abort(); } catch (e) { /* schon beendet */ }
+    $('start').textContent = index >= PROMPTS.length ? 'Noch einmal' : done ? 'Weiter' : 'Test starten';
+    $('skip').disabled = true;
+    $('status').textContent = message;
+  }
+
+  $('start').addEventListener('click', function () {
+    if (running) { stop('Angehalten.'); return; }
+    if (index >= PROMPTS.length) { index = good = done = 0; $('log').textContent = ''; }
+    running = true;
+    $('start').textContent = 'Anhalten'; $('skip').disabled = false;
+    $('status').textContent = 'Mikrofon wird gestartet …';
+    show(); listen();
+  });
+  $('skip').addEventListener('click', function () {
+    log(false, PROMPTS[index][0], 'übersprungen'); done++; index++; show();
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Darts</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Darts">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Startbildschirm -->
+  <main id="setup" class="screen" hidden>
+    <form id="setup-form" autocomplete="off">
+      <h1>Darts</h1>
+      <a id="voice-test" href="sprachtest.html" hidden>Sprachtest</a>
+      <div class="columns">
+        <div>
+          <div class="caption">Spieler</div>
+          <div class="choice" id="pick-count">
+            <button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button>
+            <button type="button" data-value="3">3</button>
+            <button type="button" data-value="4">4</button>
+          </div>
+          <div class="caption">Spiel</div>
+          <div class="choice" id="pick-game">
+            <button type="button" data-value="301">301</button>
+            <button type="button" data-value="501">501</button>
+            <button type="button" data-value="cricket">Cricket</button>
+          </div>
+          <div id="cricket-options">
+            <div class="caption">Zahlen</div>
+            <div class="choice" id="pick-numbers">
+              <button type="button" data-value="standard">15–20 + Bull</button>
+              <button type="button" data-value="random6">6 × Zufall + Bull</button>
+              <button type="button" data-value="random7">7 × Zufall</button>
+            </div>
+            <div id="points-options">
+              <div class="caption">Wertung</div>
+              <div class="choice" id="pick-points">
+                <button type="button" data-value="plus">Pluspunkte</button>
+                <button type="button" data-value="minus">Minuspunkte</button>
+                <button type="button" data-value="none">Ohne Punkte</button>
+              </div>
+            </div>
+            <p id="variant-text"></p>
+          </div>
+        </div>
+        <div>
+          <div class="caption" id="names-caption"></div>
+          <div id="player-rows"></div>
+        </div>
+      </div>
+      <button type="submit" class="primary start">Spiel starten</button>
+    </form>
+  </main>
+
+  <!-- Spiel -->
+  <main id="game" class="screen" hidden>
+    <section class="board-area">
+      <button type="button" id="menu" class="corner">Menü</button>
+      <div class="corner turn" id="turn"></div>
+      <svg id="board" viewBox="-113 -113 226 226" role="img" aria-label="Dartscheibe"></svg>
+    </section>
+    <aside class="right">
+      <div id="score"></div>
+      <div id="checkout" aria-live="polite"></div>
+      <div class="controls">
+        <button type="button" class="slot" data-slot="0"></button>
+        <button type="button" class="slot" data-slot="1"></button>
+        <button type="button" class="slot" data-slot="2"></button>
+        <button type="button" id="miss">Daneben</button>
+        <button type="button" id="undo">Zurück</button>
+        <button type="button" id="ok" class="primary">OK</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Menü und Spielende -->
+  <div id="dialog" class="overlay" hidden>
+    <div class="box">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-text"></p>
+      <div id="dialog-buttons"></div>
+    </div>
+  </div>
+
+  <div id="rotate"><div><div class="tablet"></div><p>Bitte das iPad ins Querformat drehen</p></div></div>
+
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
