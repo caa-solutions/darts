@@ -43,8 +43,9 @@
 <script>
 (function () {
   'use strict';
-  var PROMPTS = [['Triple 20', 'T20'], ['Double 16', 'D16'], ['5', '5'], ['Triple 19', 'T19'], ['Daneben', '0'], ['Bull', '25'],
-    ['Double 20', 'D20'], ['17', '17'], ['Bullseye', '50'], ['Zurück', 'ZURUECK'], ['20, 5, 1', '20 5 1'], ['Okay', 'OK']];
+  var PROMPTS = [['Triple 20', 'T20'], ['Doppel 16', 'D16'], ['Bull', '25'], ['20, 5, 1', '20 5 1'], ['Tripel 16', 'T16'], ['Daneben', '0'],
+    ['Doppelbull', '50'], ['17', '17'], ['Double 20', 'D20'], ['Bull', '25'], ['Tripel 20, 5, 1', 'T20 5 1'], ['Bullseye', '50'],
+    ['Zurück', 'ZURUECK'], ['Okay', 'OK']];
   var ERRORS = {
     'not-allowed': 'Das Mikrofon ist nicht freigegeben. Bitte in den iPad-Einstellungen für Safari erlauben.',
     'service-not-allowed': 'Die Spracherkennung ist gesperrt. Bitte Siri oder die Diktierfunktion in den iPad-Einstellungen einschalten. Im Vollbild vom Home-Bildschirm klappt es eventuell gar nicht; dann direkt in Safari testen.',
@@ -81,7 +82,7 @@
   function evaluate(texts) {
     var parsed = DartsVoice.best(texts), prompt = PROMPTS[index], ok = parsed.items.join(' ') === prompt[1];
     done++; if (ok) good++;
-    log(ok, prompt[0], '„' + texts[0] + '“' + (ok ? '' : ' → ' + (parsed.items.join(', ') || 'nicht verstanden')));
+    log(ok, prompt[0], '„' + (ok ? texts[0] : texts.join(' / ')) + '“' + (ok ? '' : ' → ' + (parsed.items.join(', ') || 'nicht verstanden')));
     index++;
     show();
   }
