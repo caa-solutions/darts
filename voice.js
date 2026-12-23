@@ -24,11 +24,15 @@ var DartsVoice = (function () {
     return /^([0-9]|1[0-9]|20|25|50)$/.test(w) ? w : null;
   }
 
-  function parse(text) {
-    var tokens = String(text).toLowerCase()
+  function split(text) {
+    return String(text).toLowerCase()
       .replace(/bull'?s?[\s-]*(eye|ei|ai)\b/g, 'bullseye')
       .replace(/([a-zäöü])(\d)/g, '$1 $2').replace(/(\d)([a-zäöü])/g, '$1 $2')
       .split(/[^a-z0-9äöüß]+/).filter(Boolean);
+  }
+
+  function parse(text) {
+    var tokens = split(text);
     var items = [], unknown = [];
     for (var i = 0; i < tokens.length; i++) {
       var t = tokens[i];
@@ -50,5 +54,31 @@ var DartsVoice = (function () {
       parsed.filter(function (p) { return p.items.length; })[0] || { items: [], unknown: [] };
   }
 
-  return { parse: parse, best: best };
+  // Bei durchgehendem Zuhören wächst der Text immer weiter. Der Sammler merkt sich,
+  // wie viele Wörter jedes Ergebnisses schon ausgewertet sind, und liefert nur neue.
+  function collector() {
+    var results = [], used = [];
+    function pending() {
+      var open = results.map(function (alternatives, i) {
+        var n = used[i] || 0;
+        if (n) return [split(alternatives[0]).slice(n).join(' ')]; // andere Lesarten sind evtl. verschieden lang
+        return alternatives;
+      }).filter(function (alternatives) { return alternatives[0]; });
+      if (!open.length) return [];
+      var count = Math.max.apply(null, open.map(function (a) { return a.length; })), texts = [];
+      for (var k = 0; k < count; k++) texts.push(open.map(function (a) { return a[k] || a[0]; }).join(' '));
+      return texts;
+    }
+    return {
+      update: function (list) { results = list; },
+      pending: pending,
+      take: function () {
+        var texts = pending();
+        results.forEach(function (a, i) { used[i] = Math.max(used[i] || 0, split(a[0] || '').length); });
+        return texts;
+      }
+    };
+  }
+
+  return { parse: parse, best: best, collector: collector };
 })();

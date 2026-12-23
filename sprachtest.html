@@ -31,11 +31,12 @@
 <main>
   <header><h1>Sprachtest</h1><a href="./">Zurück zur App</a></header>
   <p class="muted">Leg das iPad dorthin, wo es beim Spielen steht, und sprich von der Wurflinie aus.</p>
-  <button type="button" id="start">Test starten</button><button type="button" id="skip" disabled>Überspringen</button>
+  <button type="button" id="start">Test starten</button><button type="button" id="skip" disabled>Überspringen</button><button type="button" id="variant">Variante A</button>
   <p id="status" role="status"></p>
   <section class="panel"><p class="muted" id="counter">Bitte ansagen</p><p id="prompt">–</p></section>
   <section class="panel"><p class="muted">Gehört</p><p id="heard">–</p></section>
   <section class="panel"><p id="result">Noch kein Ergebnis</p><div id="log"></div></section>
+  <section class="panel"><p class="muted">Protokoll (neueste Zeile oben)</p><div id="events" class="muted"></div></section>
   <p class="muted" id="env"></p>
 </main>
 <script src="voice.js"></script>
@@ -52,7 +53,7 @@
     'language-not-supported': 'Deutsch wird von der Spracherkennung nicht unterstützt.'
   };
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var rec = null, running = false, index = 0, good = 0, done = 0, timer = 0;
+  var rec = null, running = false, index = 0, good = 0, done = 0, timer = 0, variant = 'A', collected = null, began = Date.now();
   function $(id) { return document.getElementById(id); }
 
   $('env').textContent = 'HTTPS: ' + (window.isSecureContext ? 'ja' : 'nein') + ' · Spracherkennung vorhanden: ' + (Recognition ? 'ja' : 'nein') +
@@ -85,34 +86,58 @@
     show();
   }
 
+  function note(text) {
+    var row = document.createElement('div');
+    row.textContent = ((Date.now() - began) / 1000).toFixed(1).replace('.', ',') + ' s  ' + text;
+    $('events').insertBefore(row, $('events').firstChild);
+    while ($('events').children.length > 40) $('events').removeChild($('events').lastChild);
+  }
+
+  // Variante A hört durchgehend zu. Variante B beendet nach jeder Ansage und startet nach einer Pause neu.
+  // Nie abort() vor einem Neustart: Safari hört danach bis zum nächsten Timeout nichts.
   function listen() {
-    var r = rec = new Recognition(), handled = false, texts = [];
-    r.lang = 'de-DE'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = false;
+    var r = rec = new Recognition(), words = DartsVoice.collector(), ending = false;
+    collected = words;
+    r.lang = 'de-DE'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = variant === 'A';
     function finish() {
       clearTimeout(timer);
-      if (handled || !running || rec !== r || !texts.length) return;
-      handled = true;
+      if (ending || !running || rec !== r) return;
+      var texts = words.take();
+      if (!texts.length) return;
+      if (variant === 'B') { ending = true; $('status').textContent = 'Kurz warten …'; }
+      note('gewertet: ' + texts[0]);
       evaluate(texts);
-      try { r.abort(); } catch (e) { /* schon beendet */ }
+      if (ending && rec === r) try { r.stop(); } catch (e) { /* schon beendet */ }
     }
-    r.onstart = function () { $('status').textContent = 'Ich höre zu …'; };
+    r.onstart = function () { note('gestartet'); if (rec === r) $('status').textContent = 'Ich höre zu …'; };
+    r.onaudiostart = function () { note('Mikrofon an'); };
+    r.onspeechstart = function () { note('Sprache erkannt'); };
+    r.onaudioend = function () { note('Mikrofon aus'); };
     r.onresult = function (e) {
-      if (handled || rec !== r) return;
-      var last = e.results[e.results.length - 1];
-      texts = [].map.call(last, function (a) { return a.transcript.trim(); }).filter(Boolean);
-      $('heard').textContent = texts[0] || '–';
+      if (ending || rec !== r) return;
+      words.update([].map.call(e.results, function (result) {
+        return [].map.call(result, function (a) { return a.transcript.trim(); }).filter(Boolean);
+      }));
+      var texts = words.pending(), last = e.results[e.results.length - 1];
+      if (!texts.length) return;
+      note((last.isFinal ? 'Text fertig: ' : 'Text: ') + texts[0]);
+      $('heard').textContent = texts[0];
       clearTimeout(timer);
-      // Safari meldet das Ende manchmal nicht: nach 1,2 s ohne Änderung gilt der Text
-      if (last.isFinal) finish(); else timer = setTimeout(finish, 1200);
+      // Safari meldet das Ende manchmal nicht: nach kurzer Ruhe gilt der Text
+      timer = setTimeout(finish, last.isFinal ? 400 : 1200);
     };
     r.onerror = function (e) {
+      note('Fehler: ' + e.error);
       if (rec !== r || e.error === 'no-speech' || e.error === 'aborted') return;
       stop(ERRORS[e.error] || 'Fehler der Spracherkennung: ' + e.error);
     };
     r.onend = function () {
+      note('beendet');
       if (rec !== r) return;
       finish();
-      if (running) setTimeout(function () { if (running && rec === r) listen(); }, 250);
+      if (!running || rec !== r) return;
+      $('status').textContent = 'Kurz warten …';
+      setTimeout(function () { if (running && rec === r) listen(); }, 600);
     };
     try { r.start(); } catch (e) { stop('Die Spracherkennung konnte nicht starten: ' + e.message); }
   }
@@ -133,9 +158,20 @@
     running = true;
     $('start').textContent = 'Anhalten'; $('skip').disabled = false;
     $('status').textContent = 'Mikrofon wird gestartet …';
+    began = Date.now(); $('events').textContent = ''; note('Variante ' + variant);
     show(); listen();
   });
+  $('variant').addEventListener('click', function () {
+    if (running) stop('Variante gewechselt. Bitte neu starten.');
+    variant = variant === 'A' ? 'B' : 'A';
+    this.textContent = 'Variante ' + variant;
+    index = good = done = 0; $('log').textContent = '';
+    $('start').textContent = 'Test starten';
+    show();
+  });
   $('skip').addEventListener('click', function () {
+    clearTimeout(timer);
+    if (collected) collected.take(); // schon Gehörtes gehört zur übersprungenen Ansage
     log(false, PROMPTS[index][0], 'übersprungen'); done++; index++; show();
   });
 })();
