@@ -66,6 +66,8 @@
     <section class="board-area">
       <button type="button" id="menu" class="corner">Menü</button>
       <div class="corner turn" id="turn"></div>
+      <button type="button" id="mic" class="corner" aria-pressed="false" hidden>Ansage</button>
+      <div class="corner heard" id="heard" role="status"></div>
       <svg id="board" viewBox="-113 -113 226 226" role="img" aria-label="Dartscheibe"></svg>
     </section>
     <aside class="right">
@@ -94,6 +96,7 @@
   <div id="rotate"><div><div class="tablet"></div><p>Bitte das iPad ins Querformat drehen</p></div></div>
 
   <script src="logic.js"></script>
+  <script src="voice.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

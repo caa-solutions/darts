@@ -57,7 +57,7 @@
 
   function drawBoard() {
     var board = $('board');
-    var rim = svg('circle', { r: 112.5, class: 'rim' }, board);
+    svg('circle', { r: 112.5, class: 'rim' }, board);
     ORDER.forEach(function (n, i) {
       var dark = i % 2 === 0, single = dark ? 'black' : 'cream', multi = dark ? 'red' : 'green';
       [[R.bull, R.tripleIn, '', single], [R.tripleIn, R.tripleOut, 'T', multi],
@@ -75,7 +75,7 @@
       if (!e.isPrimary || e.button > 0 || e.target.closest('button, .right')) return;
       if (e.clientX >= document.querySelector('.right').getBoundingClientRect().left) return;
       var code = e.target.getAttribute('data-code');
-      if (throwDart(code || '0')) flash(code ? e.target : rim);
+      if (throwDart(code || '0')) flash(code ? e.target : document.querySelector('.rim'));
     });
   }
 
@@ -113,7 +113,56 @@
     }, 0));
   }
 
-  function toSetup() { closeDialog(); change(null); }
+  function toSetup() { closeDialog(); micOff(); change(null); }
+
+  // ---------- Ansage per Mikrofon ----------
+
+  var mic = null, wakeLock = null;
+
+  function heard(text, problem) {
+    $('heard').textContent = text;
+    $('heard').className = 'corner heard' + (problem ? ' problem' : '');
+  }
+
+  function announce(texts) {
+    if (!state || !$('dialog').hidden) return;
+    var parsed = DartsVoice.best(texts);
+    // Gespräche nebenbei dürfen nichts eintragen: Jedes Wort muss passen
+    if (!parsed.items.length || parsed.unknown.length) { heard('Unklar: ' + texts[0], true); return; }
+    var result = DartsVoice.apply(state, parsed.items, editing);
+    if (result.error) { heard(result.error, true); return; }
+    heard(parsed.items.map(function (i) { return i === 'OK' ? 'OK' : i === 'ZURUECK' ? 'Zurück' : Darts.label(i); }).join(', '));
+    if (!change(result.state)) return;
+    parsed.items.forEach(function (code) {
+      if (code === '0') flash(document.querySelector('.rim'));
+      else [].forEach.call(document.querySelectorAll('.seg[data-code="' + code + '"]'), flash);
+    });
+  }
+
+  function micOn() {
+    if (!mic) mic = DartsVoice.listener({
+      texts: announce,
+      heard: function (text) { heard(text + ' …'); },
+      state: function (s) { $('mic').classList.toggle('waiting', s !== 'an'); },
+      fail: function (message) { micOff(); if (state) showDialog('Ansage', message, [['Schließen', closeDialog]]); }
+    });
+    mic.start();
+    $('mic').setAttribute('aria-pressed', 'true');
+    $('mic').classList.add('waiting');
+    heard('');
+    // Ohne Berührung ginge sonst der Bildschirm aus
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (lock) {
+      if (mic.active() && !wakeLock) wakeLock = lock; else lock.release();
+    }).catch(function () { /* nicht erlaubt: Bildschirmsperre bleibt normal */ });
+  }
+
+  function micOff() {
+    if (mic) mic.stop();
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+    $('mic').setAttribute('aria-pressed', 'false');
+    $('mic').classList.remove('waiting');
+    heard('');
+  }
 
   // ---------- Anzeige ----------
 
@@ -375,6 +424,10 @@
       ['Neues Spiel', toSetup]
     ]);
   });
+
+  $('mic').hidden = !DartsVoice.available;
+  onClick('mic', function () { if (mic && mic.active()) micOff(); else micOn(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) micOff(); });
 
   // Kein Zoomen und kein Verschieben der Seite
   ['gesturestart', 'dblclick'].forEach(function (t) {

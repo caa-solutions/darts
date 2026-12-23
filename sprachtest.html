@@ -46,15 +46,8 @@
   var PROMPTS = [['Triple 20', 'T20'], ['Doppel 16', 'D16'], ['Bull', '25'], ['20, 5, 1', '20 5 1'], ['Tripel 16', 'T16'], ['Daneben', '0'],
     ['Doppelbull', '50'], ['17', '17'], ['Double 20', 'D20'], ['Bull', '25'], ['Tripel 20, 5, 1', 'T20 5 1'], ['Bullseye', '50'],
     ['Zurück', 'ZURUECK'], ['Okay', 'OK']];
-  var ERRORS = {
-    'not-allowed': 'Das Mikrofon ist nicht freigegeben. Bitte in den iPad-Einstellungen für Safari erlauben.',
-    'service-not-allowed': 'Die Spracherkennung ist gesperrt. Bitte Siri oder die Diktierfunktion in den iPad-Einstellungen einschalten. Im Vollbild vom Home-Bildschirm klappt es eventuell gar nicht; dann direkt in Safari testen.',
-    'audio-capture': 'Kein Mikrofon gefunden.',
-    'network': 'Die Spracherkennung braucht hier eine Internetverbindung.',
-    'language-not-supported': 'Deutsch wird von der Spracherkennung nicht unterstützt.'
-  };
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var rec = null, running = false, index = 0, good = 0, done = 0, timer = 0, variant = 'A', collected = null, began = Date.now();
+  var running = false, index = 0, good = 0, done = 0, variant = 'A', mic = null, began = Date.now();
   function $(id) { return document.getElementById(id); }
 
   $('env').textContent = 'HTTPS: ' + (window.isSecureContext ? 'ja' : 'nein') + ' · Spracherkennung vorhanden: ' + (Recognition ? 'ja' : 'nein') +
@@ -94,60 +87,21 @@
     while ($('events').children.length > 40) $('events').removeChild($('events').lastChild);
   }
 
-  // Variante A hört durchgehend zu. Variante B beendet nach jeder Ansage und startet nach einer Pause neu.
-  // Nie abort() vor einem Neustart: Safari hört danach bis zum nächsten Timeout nichts.
+  // Variante A hört durchgehend zu (wie im Spiel). Variante B beendet nach jeder Ansage und startet neu.
   function listen() {
-    var r = rec = new Recognition(), words = DartsVoice.collector(), ending = false;
-    collected = words;
-    r.lang = 'de-DE'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = variant === 'A';
-    function finish() {
-      clearTimeout(timer);
-      if (ending || !running || rec !== r) return;
-      var texts = words.take();
-      if (!texts.length) return;
-      if (variant === 'B') { ending = true; $('status').textContent = 'Kurz warten …'; }
-      note('gewertet: ' + texts[0]);
-      evaluate(texts);
-      if (ending && rec === r) try { r.stop(); } catch (e) { /* schon beendet */ }
-    }
-    r.onstart = function () { note('gestartet'); if (rec === r) $('status').textContent = 'Ich höre zu …'; };
-    r.onaudiostart = function () { note('Mikrofon an'); };
-    r.onspeechstart = function () { note('Sprache erkannt'); };
-    r.onaudioend = function () { note('Mikrofon aus'); };
-    r.onresult = function (e) {
-      if (ending || rec !== r) return;
-      words.update([].map.call(e.results, function (result) {
-        return [].map.call(result, function (a) { return a.transcript.trim(); }).filter(Boolean);
-      }));
-      var texts = words.pending(), last = e.results[e.results.length - 1];
-      if (!texts.length) return;
-      note((last.isFinal ? 'Text fertig: ' : 'Text: ') + texts[0]);
-      $('heard').textContent = texts[0];
-      clearTimeout(timer);
-      // Safari meldet das Ende manchmal nicht: nach kurzer Ruhe gilt der Text
-      timer = setTimeout(finish, last.isFinal ? 400 : 1200);
-    };
-    r.onerror = function (e) {
-      note('Fehler: ' + e.error);
-      if (rec !== r || e.error === 'no-speech' || e.error === 'aborted') return;
-      stop(ERRORS[e.error] || 'Fehler der Spracherkennung: ' + e.error);
-    };
-    r.onend = function () {
-      note('beendet');
-      if (rec !== r) return;
-      finish();
-      if (!running || rec !== r) return;
-      $('status').textContent = 'Kurz warten …';
-      setTimeout(function () { if (running && rec === r) listen(); }, 600);
-    };
-    try { r.start(); } catch (e) { stop('Die Spracherkennung konnte nicht starten: ' + e.message); }
+    mic = DartsVoice.listener({
+      texts: evaluate,
+      heard: function (text) { $('heard').textContent = text; },
+      state: function (state) { $('status').textContent = state === 'an' ? 'Ich höre zu …' : 'Kurz warten …'; },
+      fail: stop,
+      note: note
+    }, variant === 'B');
+    mic.start();
   }
 
   function stop(message) {
     running = false;
-    clearTimeout(timer);
-    var old = rec; rec = null;
-    if (old) try { old.abort(); } catch (e) { /* schon beendet */ }
+    if (mic) mic.stop();
     $('start').textContent = index >= PROMPTS.length ? 'Noch einmal' : done ? 'Weiter' : 'Test starten';
     $('skip').disabled = true;
     $('status').textContent = message;
@@ -171,8 +125,7 @@
     show();
   });
   $('skip').addEventListener('click', function () {
-    clearTimeout(timer);
-    if (collected) collected.take(); // schon Gehörtes gehört zur übersprungenen Ansage
+    mic.skip(); // schon Gehörtes gehört zur übersprungenen Ansage
     log(false, PROMPTS[index][0], 'übersprungen'); done++; index++; show();
   });
 })();

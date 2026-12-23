@@ -109,5 +109,129 @@ var DartsVoice = (function () {
     };
   }
 
-  return { parse: parse, best: best, collector: collector };
+  // „Triple …“ mit Denkpause: noch nicht auswerten, die Zahl fehlt
+  function incomplete(text) {
+    var tokens = split(text);
+    return Object.prototype.hasOwnProperty.call(MULT, tokens[tokens.length - 1]);
+  }
+
+  // Führt eine Ansage im Spiel aus: ganz oder gar nicht.
+  function apply(state, items, editing) {
+    var next = state;
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (item === 'OK') {
+        if (!Darts.canConfirm(next)) return { state: state, error: 'Für OK fehlen noch Würfe' };
+        next = Darts.confirm(next);
+      } else if (item === 'ZURUECK') {
+        next = Darts.undo(next);
+      } else if (editing >= 0) {
+        next = Darts.replaceDart(next, editing, item);
+        editing = -1;
+      } else {
+        if (next.current.length >= 3) return { state: state, error: items.length > 1 ? 'Zu viele Würfe' : 'Erst OK sagen' };
+        next = Darts.addDart(next, item);
+      }
+    }
+    return { state: next, error: '' };
+  }
+
+  // ---------- Mikrofon ----------
+
+  var ERRORS = {
+    'not-allowed': 'Das Mikrofon ist nicht freigegeben. Bitte in den iPad-Einstellungen für Safari erlauben.',
+    'service-not-allowed': 'Die Spracherkennung ist gesperrt. Bitte Siri oder die Diktierfunktion in den iPad-Einstellungen einschalten. Im Vollbild vom Home-Bildschirm klappt es eventuell gar nicht; dann direkt in Safari versuchen.',
+    'audio-capture': 'Kein Mikrofon gefunden.',
+    'network': 'Die Spracherkennung braucht hier eine Internetverbindung.',
+    'language-not-supported': 'Deutsch wird von der Spracherkennung nicht unterstützt.'
+  };
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  /* Hört zu, bis stop() kommt, und startet nach Aussetzern selbst neu.
+   * on.texts(Lesarten)  fertige Ansage      on.heard(Text)    Zwischenstand
+   * on.state('an' | 'warten')               on.fail(Meldung)  beendet wegen Fehler
+   * on.note(Text)       Protokoll, optional
+   * once: nach jeder Ansage beenden und neu starten, statt durchgehend zuzuhören
+   * Nie abort(): Safari hört danach bis zum nächsten Timeout nichts.
+   */
+  function listener(on, once) {
+    var rec = null, wanted = false, words = null, timer = 0, short = 0;
+    function note(text) { if (on.note) on.note(text); }
+    function fail(message) { stop(); on.fail(message); }
+
+    function open() {
+      var r = rec = new Recognition(), mine = words = collector(), ending = false, since = Date.now();
+      r.lang = 'de-DE'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = !once;
+      function finish() {
+        clearTimeout(timer);
+        if (ending || !wanted || rec !== r) return;
+        var texts = mine.take();
+        if (!texts.length) return;
+        note('gewertet: ' + texts[0]);
+        if (once) { ending = true; on.state('warten'); }
+        on.texts(texts);
+        if (once) halt(r);
+      }
+      r.onstart = function () { note('gestartet'); if (wanted && rec === r) on.state('an'); };
+      r.onaudiostart = function () { note('Mikrofon an'); };
+      r.onspeechstart = function () { note('Sprache erkannt'); };
+      r.onaudioend = function () { note('Mikrofon aus'); };
+      r.onresult = function (e) {
+        if (ending || !wanted || rec !== r) return;
+        short = 0;
+        mine.update([].map.call(e.results, function (result) {
+          return [].map.call(result, function (a) { return a.transcript.trim(); }).filter(Boolean);
+        }));
+        var texts = mine.pending(), last = e.results[e.results.length - 1];
+        if (!texts.length) return;
+        note((last.isFinal ? 'Text fertig: ' : 'Text: ') + texts[0]);
+        on.heard(texts[0]);
+        clearTimeout(timer);
+        // Safari meldet das Ende manchmal nicht: nach kurzer Ruhe gilt der Text
+        timer = setTimeout(finish, incomplete(texts[0]) ? 3000 : last.isFinal ? 400 : 1200);
+      };
+      r.onerror = function (e) {
+        note('Fehler: ' + e.error);
+        if (!wanted || rec !== r || e.error === 'no-speech' || e.error === 'aborted') return;
+        fail(ERRORS[e.error] || 'Fehler der Spracherkennung: ' + e.error);
+      };
+      r.onend = function () {
+        note('beendet');
+        if (rec !== r) return;
+        finish();
+        clearTimeout(timer);
+        rec = null;
+        if (!wanted) return;
+        short = Date.now() - since < 1000 ? short + 1 : 0;
+        if (short >= 5) { fail('Das Mikrofon schaltet sich immer wieder ab. Bitte noch einmal einschalten.'); return; }
+        on.state('warten');
+        setTimeout(function () { if (wanted && !rec) open(); }, 600);
+      };
+      try { r.start(); } catch (e) { rec = null; fail('Die Spracherkennung konnte nicht starten: ' + e.message); }
+    }
+    function halt(r) { try { r.stop(); } catch (e) { /* schon beendet */ } }
+
+    function start() {
+      if (wanted) return;
+      wanted = true; short = 0;
+      if (!rec) { open(); return; }
+      var old = rec; // endet noch; meldet Safari das Ende nicht, trotzdem weitermachen
+      setTimeout(function () { if (wanted && rec === old) { rec = null; open(); } }, 2000);
+    }
+    function stop() {
+      wanted = false;
+      clearTimeout(timer);
+      if (rec) halt(rec);
+    }
+    return {
+      start: start, stop: stop,
+      active: function () { return wanted; },
+      skip: function () { clearTimeout(timer); if (words) words.take(); }
+    };
+  }
+
+  return {
+    parse: parse, best: best, collector: collector, incomplete: incomplete, apply: apply, listener: listener,
+    available: !!(window.isSecureContext && Recognition)
+  };
 })();

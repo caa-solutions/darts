@@ -70,6 +70,15 @@ button:focus-visible, input:focus { outline: 3px solid var(--amber); outline-off
 .turn.bust strong { color: #ff6b6b; }
 .turn .hint { color: var(--amber); font-weight: 600; }
 
+#mic { top: auto; bottom: 0; left: 0; padding: 0 12px; }
+#mic[aria-pressed="true"] { background: var(--amber); border-color: var(--amber); color: #1b1b1b; }
+#mic.waiting { opacity: .55; }
+.heard {
+  top: auto; bottom: 0; right: 0; max-width: 108px; max-height: 58px; overflow: hidden; text-align: right;
+  pointer-events: none; font-size: 15px; line-height: 19px; color: var(--muted); overflow-wrap: anywhere;
+}
+.heard.problem { color: var(--amber); }
+
 .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 8px; margin-top: 10px; }
 .controls button { height: 76px; font-size: 19px; }
 .controls .slot { height: 62px; background: #0d1012; font-size: 25px; font-weight: 700; opacity: 1; }
