@@ -57,7 +57,7 @@
 
   function drawBoard() {
     var board = $('board');
-    svg('circle', { r: 112.5, class: 'rim', 'data-code': '0' }, board); // schwarzer Rahmen zählt als daneben
+    var rim = svg('circle', { r: 112.5, class: 'rim' }, board);
     ORDER.forEach(function (n, i) {
       var dark = i % 2 === 0, single = dark ? 'black' : 'cream', multi = dark ? 'red' : 'green';
       [[R.bull, R.tripleIn, '', single], [R.tripleIn, R.tripleOut, 'T', multi],
@@ -70,10 +70,12 @@
     svg('circle', { r: R.bull, class: 'seg green', 'data-code': '25' }, board);
     svg('circle', { r: R.bullseye, class: 'seg red', 'data-code': '50' }, board);
 
-    board.addEventListener('pointerdown', function (e) {
-      var code = e.target.getAttribute && e.target.getAttribute('data-code');
-      if (!code || !e.isPrimary || e.button > 0) return;
-      if (throwDart(code)) flash(e.target);
+    // Rahmen und gesamter Hintergrund links der rechten Spalte zählen als daneben
+    $('game').addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button > 0 || e.target.closest('button, .right')) return;
+      if (e.clientX >= document.querySelector('.right').getBoundingClientRect().left) return;
+      var code = e.target.getAttribute('data-code');
+      if (throwDart(code || '0')) flash(code ? e.target : rim);
     });
   }
 
