@@ -57,7 +57,7 @@
 
   function drawBoard() {
     var board = $('board');
-    svg('circle', { r: 112.5, class: 'rim' }, board);
+    svg('circle', { r: 112.5, class: 'rim', 'data-code': '0' }, board); // schwarzer Rahmen zählt als daneben
     ORDER.forEach(function (n, i) {
       var dark = i % 2 === 0, single = dark ? 'black' : 'cream', multi = dark ? 'red' : 'green';
       [[R.bull, R.tripleIn, '', single], [R.tripleIn, R.tripleOut, 'T', multi],
